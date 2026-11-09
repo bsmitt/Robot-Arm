@@ -64,12 +64,20 @@ gripperSwitchPrev = False
 # MOTOR PWM OUTPUTS
 # =========================================================
 
-basePWM = PWM(Pin(9), freq=1000, duty_u16=0)
-shoulderPWM = PWM(Pin(8), freq=1000, duty_u16=0)
-elbowPWM = PWM(Pin(7), freq=1000, duty_u16=0)
-wrist_rightPWM = PWM(Pin(6), freq=1000, duty_u16=0)
-wrist_leftPWM = PWM(Pin(5), freq=1000, duty_u16=0)
-gripperPWM = PWM(Pin(4), freq=1000, duty_u16=0)
+basePWM = PWM(Pin(9))
+shoulderPWM = PWM(Pin(8))
+elbowPWM = PWM(Pin(7))
+wrist_rightPWM = PWM(Pin(6))
+wrist_leftPWM = PWM(Pin(5))
+gripperPWM = PWM(Pin(4))
+
+# Set frequencies and initial duty cycles
+for pwm in (
+    basePWM, shoulderPWM, elbowPWM,
+    wrist_rightPWM, wrist_leftPWM, gripperPWM
+):
+    pwm.freq(1000)
+    pwm.duty_u16(0)
 
 
 # =========================================================
@@ -148,6 +156,14 @@ aButton_prev = False
 #Homing button
 yButtonCount = 0
 yButton_prev = False
+
+# Homing stages
+# 0 = Shoulder
+# 1 = Elbow
+# 2 = Pitch
+# 3 = Roll
+# 4 = Complete
+homeStage = 0
 
 # Encoder positions
 baseCount = 0
@@ -286,35 +302,91 @@ while True:
         if yButtonCount:
             print("HOMING STARTED")
         else:
+            stopMotors()
             print("HOMING CANCELLED")
 
     yButton_prev = yButton
 
     if yButtonCount:
-
+        
         shoulderLimit = (mcp.pin(shoulderMS) == 0)
         elbowLimit = (mcp.pin(elbowMS) == 0)
+        pitchLimit = (mcp.pin(pitchMS) == 0)
+        rollLimit = (mcp.pin(rollMS) == 0)
 
-        if shoulderLimit:           
-            shoulderRun(0, 0)
-            shoulderEncoder.resetCount()
-            shoulderCount = 0
-            print("SHOULDER HOME")
+        # -------------------------
+        # STAGE 0: SHOULDER
+        # -------------------------
+        if homeStage == 0:
+
+            if shoulderLimit:
+                shoulderRun(0, 0)
+                shoulderEncoder.resetCount()
+                shoulderCount = 0
+
+                print("SHOULDER HOME")
+                homeStage = 1
+
+            else:
+                shoulderRun(0, 65535)
+
+        # -------------------------
+        # STAGE 1: ELBOW
+        # -------------------------
+        elif homeStage == 1:
+
             if elbowLimit:
                 elbowRun(0, 0)
                 elbowEncoder.resetCount()
                 elbowCount = 0
+
                 print("ELBOW HOME")
-                yButtonCount = 0
+                homeStage = 2
+
             else:
                 elbowRun(1, 65535)
-                    
-        else:
-            shoulderRun(0, 65535)
-        
-            
-            
-    
+
+        # -------------------------
+        # STAGE 2: PITCH
+        # -------------------------
+        elif homeStage == 2:
+
+            if pitchLimit:
+                wrist_rightRun(0, 0)
+                wrist_leftRun(0, 0)
+
+                print("PITCH HOME")
+                homeStage = 3
+
+            else:
+                wrist_rightRun(0, 65535)
+                wrist_leftRun(1, 65535)
+
+        # -------------------------
+        # STAGE 3: ROLL
+        # -------------------------
+        elif homeStage == 3:
+
+            if rollLimit:
+                wrist_rightRun(0, 0)
+                wrist_leftRun(0, 0)
+
+                print("ROLL HOME")
+                homeStage = 4
+
+            else:
+                wrist_rightRun(1, 65000)
+                wrist_leftRun(1, 65535)
+
+        # -------------------------
+        # HOMING COMPLETE
+        # -------------------------
+        elif homeStage == 4:
+
+            stopMotors()
+            print("HOME DONE")
+            homeStage = 0
+            yButtonCount = 0    
 
     # -----------------------------------------------------
     # LEFT STICK: BASE/SHOULDER OR WRISTS
@@ -322,8 +394,9 @@ while True:
 
     if aButtonCount:
         # X mode: control base and shoulder
-        wrist_rightRun(0, 0)
-        wrist_leftRun(0, 0)
+        if yButtonCount != 1:
+            wrist_rightRun(0, 0)
+            wrist_leftRun(0, 0)
 
         if x_centered > 0:
             baseRun(0, joystickSpeed(x_centered))
@@ -369,7 +442,8 @@ while True:
         elif right_cmd < 0:
             wrist_rightRun(1, joystickSpeed(right_cmd))
         else:
-            wrist_rightRun(0, 0)
+            if yButtonCount != 1:
+                wrist_rightRun(0, 0)
 
         # Left wrist
         if left_cmd > 0:
@@ -377,7 +451,8 @@ while True:
         elif left_cmd < 0:
             wrist_leftRun(1, joystickSpeed(left_cmd))
         else:
-            wrist_leftRun(0, 0)
+            if yButtonCount != 1:
+                wrist_leftRun(0, 0)
         
 
 
